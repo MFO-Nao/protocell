@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>ProtoCell v0.5 — UX</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0e1a;
+    color: #c0d0e0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+  }
+  canvas#world { display: block; cursor: crosshair; }
+
+  /* ----- Panneaux collapsibles ----- */
+  .panel {
+    position: fixed;
+    background: rgba(10, 14, 26, 0.85);
+    border: 1px solid #2a4060;
+    border-radius: 4px;
+    backdrop-filter: blur(4px);
+    z-index: 10;
+    transition: all 0.18s ease;
+  }
+  .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    cursor: pointer;
+    user-select: none;
+    border-bottom: 1px solid #2a4060;
+  }
+  .panel-header h1 {
+    font-size: 13px;
+    color: #4fd1c5;
+    letter-spacing: 2px;
+    margin: 0;
+  }
+  .panel-toggle {
+    background: none;
+    border: none;
+    color: #4fd1c5;
+    font-size: 16px;
+    cursor: pointer;
+    padding: 0 4px;
+    line-height: 1;
+    font-family: inherit;
+  }
+  .panel-body {
+    padding: 10px 14px;
+    font-size: 12px;
+    line-height: 1.7;
+  }
+  .panel.collapsed .panel-body { display: none; }
+  .panel.collapsed .panel-header { border-bottom: none; }
+
+  #hud { top: 16px; left: 16px; min-width: 240px; }
+  #hud h2 {
+    font-size: 11px;
+    color: #607080;
+    margin: 8px 0 4px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  #hud h2:first-child { margin-top: 0; }
+  .stat-label { color: #607080; }
+  .stat-value { color: #4fd1c5; font-weight: bold; }
+  .stat-warn  { color: #f6ad55; font-weight: bold; }
+  .stat-bad   { color: #fc8181; font-weight: bold; }
+  .stat-good  { color: #68d391; font-weight: bold; }
+
+  #chart-panel { top: 16px; right: 16px; }
+  canvas#popChart {
+    display: block;
+    background: rgba(0, 0, 0, 0.3);
+    border-radius: 2px;
+  }
+
+  #controls-panel { bottom: 16px; left: 16px; min-width: 240px; }
+  #controls-panel .panel-body {
+    color: #607080;
+    line-height: 1.8;
+  }
+  kbd {
+    background: #1a2030;
+    padding: 1px 6px;
+    border-radius: 2px;
+    color: #c0d0e0;
+    border: 1px solid #2a4060;
+    font-family: inherit;
+  }
+
+  #feed-panel { bottom: 16px; right: 16px; min-width: 200px; }
+  #feed-panel .panel-body { color: #607080; }
+  #feed-bar-container {
+    width: 100%;
+    height: 6px;
+    background: #1a2030;
+    border-radius: 3px;
+    overflow: hidden;
+    margin-top: 6px;
+  }
+  #feed-bar {
+    height: 100%;
+    background: linear-gradient(90deg, #f6ad55, #fbd38d);
+    width: 100%;
+    transition: width 0.1s linear;
+  }
+
+  /* ----- Game over overlay ----- */
+  #gameover {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(10, 14, 26, 0.7);
+    backdrop-filter: blur(2px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    animation: fadein 1.5s ease-in;
+  }
+  #gameover.show { display: flex; }
+  #gameover-content { text-align: center; }
+  #gameover h1 {
+    font-size: 64px;
+    letter-spacing: 8px;
+    margin-bottom: 24px;
+    text-shadow: 0 0 30px rgba(252, 129, 129, 0.5);
+    color: #fc8181;
+  }
+  #gameover p {
+    color: #c0d0e0;
+    margin-bottom: 32px;
+    font-size: 14px;
+    line-height: 1.8;
+  }
+  #gameover .stats-grid {
+    display: inline-grid;
+    grid-template-columns: auto auto;
+    gap: 8px 24px;
+    text-align: left;
+    margin-bottom: 32px;
+    font-size: 13px;
+  }
+  #gameover .stats-grid div:nth-child(odd)  { color: #607080; }
+  #gameover .stats-grid div:nth-child(even) { color: #4fd1c5; font-weight: bold; }
+  #gameover .retry {
+    color: #4fd1c5;
+    font-size: 14px;
+    margin-top: 16px;
+    animation: pulse 1.5s ease-in-out infinite;
+  }
+  @keyframes fadein {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 0.6; }
+    50% { opacity: 1; }
+  }
+</style>
+</head>
+<body>
+<canvas id="world"></canvas>
+
+<!-- HUD principal -->
+<div id="hud" class="panel">
+  <div class="panel-header">
+    <h1>PROTOCELL · v0.5</h1>
+    <button class="panel-toggle">−</button>
+  </div>
+  <div class="panel-body">
+    <h2>Population</h2>
+    <div><span class="stat-label">Vivantes ........</span> <span class="stat-value" id="cellCount">0</span></div>
+    <div><span class="stat-label">Ressources ......</span> <span class="stat-value" id="resCount">0</span></div>
+    <div><span class="stat-label">Énergie moy. ....</span> <span class="stat-value" id="avgEnergy">0</span></div>
+
+    <h2>Évolution</h2>
+    <div><span class="stat-label">Génération max ..</span> <span class="stat-value" id="maxGen">0</span></div>
+    <div><span class="stat-label">Naissances ......</span> <span class="stat-good"  id="birthCount">0</span></div>
+    <div><span class="stat-label">Décès ...........</span> <span class="stat-bad"   id="deathCount">0</span></div>
+
+    <h2>Traits moyens</h2>
+    <div><span class="stat-label">Taille ..........</span> <span class="stat-value" id="avgRadius">0</span></div>
+    <div><span class="stat-label">Vitesse max .....</span> <span class="stat-value" id="avgSpeed">0</span></div>
+    <div><span class="stat-label">Seuil repro .....</span> <span class="stat-value" id="avgRepro">0</span></div>
+
+    <h2>Système</h2>
+    <div><span class="stat-label">Tick ............</span> <span class="stat-value" id="tick">0</span></div>
+    <div><span class="stat-label">Échelle vis. ....</span> <span class="stat-value" id="zoom">1.00</span></div>
+    <div><span class="stat-label">Vitesse sim .....</span> <span class="stat-value" id="speed">1×</span></div>
+  </div>
+</div>
+
+<!-- Graphique de population -->
+<div id="chart-panel" class="panel">
+  <div class="panel-header">
+    <h1>POPULATION</h1>
+    <button class="panel-toggle">−</button>
+  </div>
+  <div class="panel-body" style="padding: 8px;">
+    <canvas id="popChart" width="240" height="80"></canvas>
+  </div>
+</div>
+
+<!-- Contrôles -->
+<div id="controls-panel" class="panel">
+  <div class="panel-header">
+    <h1>CONTRÔLES</h1>
+    <button class="panel-toggle">−</button>
+  </div>
+  <div class="panel-body">
+    <kbd>Clic</kbd> nourrir &nbsp; <kbd>R</kbd> recommencer<br>
+    <kbd>Espace</kbd> pause &nbsp; <kbd>F</kbd> fast-forward<br>
+    <kbd>H</kbd> masquer/afficher l'interface
+  </div>
+</div>
+
+<!-- Cooldown nourrissage -->
+<div id="feed-panel" class="panel">
+  <div class="panel-header">
+    <h1>NOURRISSAGE</h1>
+    <button class="panel-toggle">−</button>
+  </div>
+  <div class="panel-body">
+    Disponible
+    <div id="feed-bar-container"><div id="feed-bar"></div></div>
+  </div>
+</div>
+
+<!-- Game Over -->
+<div id="gameover">
+  <div id="gameover-content">
+    <h1>EXTINCTION</h1>
+    <p>L'écosystème s'est éteint.<br>Aucune lignée n'a survécu.</p>
+    <div class="stats-grid">
+      <div>Survie</div>           <div id="go-tick">0 ticks</div>
+      <div>Population max</div>   <div id="go-maxpop">0</div>
+      <div>Génération atteinte</div><div id="go-maxgen">0</div>
+      <div>Naissances totales</div><div id="go-births">0</div>
+      <div>Décès totaux</div>      <div id="go-deaths">0</div>
+    </div>
+    <div class="retry">Appuie sur R pour recommencer</div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// ProtoCell — v0.5 : UX
+//
+// FIX par rapport à v0.4 :
+//   - Panneaux d'info COLLAPSIBLES (clic sur header, ou bouton −)
+//     + raccourci H pour tout masquer (mode contemplation)
+//   - Suppression du concept "monde plus grand que viewport"
+//     -> tout l'espace de jeu = viewport. Toutes les cellules
+//        sont TOUJOURS accessibles et nourrissables.
+//   - Les cellules au démarrage apparaissent désormais
+//     correctement à l'intérieur du cadre.
+//   - REFONTE de la couleur des cellules :
+//        bleu (énergie pleine) → cyan → vert → jaune
+//        → orange → rouge (mort imminente)
+//     Le noyau garde la teinte génétique = marqueur de lignée.
+//   - "Zoom" devient une simple ÉCHELLE VISUELLE des cellules :
+//     beaucoup de cellules = elles paraissent plus petites,
+//     mais aucune ne sort du champ.
+// ============================================================
+
+
+// ----- CONFIG ----------------------------------------------
+const CONFIG = {
+  // Population
+  initialCellCount: 8,
+  maxPopulation: 200,
+
+  // Énergie
+  maxEnergy: 100,
+  startingEnergy: 70,
+  baseMetabolism: 0.045,
+  movementCostFactor: 0.018,
+
+  // Mouvement
+  jitter: 0.08,
+  friction: 0.985,
+  wrapEdges: true,
+
+  // Ressources
+  initialResources: 60,
+  maxResources: 220,
+  resourceSpawnRate: 0.45,
+  resourceEnergyValue: 25,
+  resourceRadius: 1.8,
+
+  // Nourrissage joueur
+  feedClusterSize: 18,
+  feedClusterSpread: 70,
+  feedCooldownTicks: 90,
+
+  // Reproduction & mutation
+  reproductionCooldown: 40,
+  reproductionProbability: 0.025,
+  mutationRates: {
+    radius:   0.4,
+    maxSpeed: 0.08,
+    repro:    3,
+    hue:      6,
+  },
+  traitBounds: {
+    radius:   [2, 9],
+    maxSpeed: [0.3, 3],
+    repro:    [40, 95],
+  },
+
+  // Échelle visuelle (avant : "zoom caméra", maintenant : taille relative)
+  // Plus la population est dense, plus les cellules apparaissent petites.
+  cellScaleMax: 1.5,            // peu de cellules → grandes
+  cellScaleMin: 0.6,            // beaucoup de cellules → petites
+  cellScalePopLow: 10,
+  cellScalePopHigh: 150,
+  cellScaleLerpRate: 0.005,
+
+  // Visuel
+  trailFade: 0.25,
+  deathFadeTicks: 60,
+  spawnFlashTicks: 20,
+};
+
+
+// ----- UTILITAIRES -----------------------------------------
+const clamp = (v, mn, mx) => Math.max(mn, Math.min(mx, v));
+const rand  = (mn, mx) => mn + Math.random() * (mx - mn);
+const mutate = (v, amt, b = null) => {
+  const noise = ((Math.random() + Math.random()) - 1) * amt;
+  const r = v + noise;
+  return b ? clamp(r, b[0], b[1]) : r;
+};
+
+
+// ----- GENOME ----------------------------------------------
+class Genome {
+  constructor(parent = null) {
+    if (parent) {
+      const m = CONFIG.mutationRates;
+      const b = CONFIG.traitBounds;
+      this.radius   = mutate(parent.radius,   m.radius,   b.radius);
+      this.maxSpeed = mutate(parent.maxSpeed, m.maxSpeed, b.maxSpeed);
+      this.repro    = mutate(parent.repro,    m.repro,    b.repro);
+      this.hue = (parent.hue + ((Math.random() + Math.random()) - 1) * m.hue + 360) % 360;
+      this.generation = parent.generation + 1;
+    } else {
+      this.radius   = rand(3.5, 5);
+      this.maxSpeed = rand(0.8, 1.6);
+      this.repro    = rand(65, 85);
+      this.hue      = Math.random() * 360;
+      this.generation = 0;
+    }
+  }
+}
+
+
+// ----- RESSOURCE -------------------------------------------
+class Resource {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = CONFIG.resourceRadius;
+    this.energy = CONFIG.resourceEnergyValue;
+    this.consumed = false;
+    this.phase = Math.random() * Math.PI * 2;
+  }
+  update() { this.phase += 0.08; }
+  draw(ctx, scale = 1) {
+    const pulse = 0.7 + Math.sin(this.phase) * 0.3;
+    const r = this.radius * scale;
+    const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, r * 4);
+    grad.addColorStop(0, `rgba(255, 200, 80, ${pulse * 0.4})`);
+    grad.addColorStop(1, 'rgba(255, 200, 80, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r * 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255, 220, 130, ${pulse})`;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+
+// ----- CELLULE ---------------------------------------------
+class Cell {
+  constructor(x, y, genome = null) {
+    this.x = x;
+    this.y = y;
+    this.genome = genome ?? new Genome();
+    this.vx = (Math.random() - 0.5) * this.genome.maxSpeed;
+    this.vy = (Math.random() - 0.5) * this.genome.maxSpeed;
+    this.energy = CONFIG.startingEnergy;
+    this.alive = true;
+    this.deathTimer = 0;
+    this.spawnTimer = CONFIG.spawnFlashTicks;
+    this.reproTimer = CONFIG.reproductionCooldown;
+    this.phase = Math.random() * Math.PI * 2;
+  }
+
+  update(world) {
+    if (!this.alive) { this.deathTimer++; return; }
+    if (this.spawnTimer > 0) this.spawnTimer--;
+    if (this.reproTimer > 0) this.reproTimer--;
+
+    this.vx += (Math.random() - 0.5) * CONFIG.jitter;
+    this.vy += (Math.random() - 0.5) * CONFIG.jitter;
+    this.vx *= CONFIG.friction;
+    this.vy *= CONFIG.friction;
+    const speed = Math.hypot(this.vx, this.vy);
+    if (speed > this.genome.maxSpeed) {
+      this.vx = (this.vx / speed) * this.genome.maxSpeed;
+      this.vy = (this.vy / speed) * this.genome.maxSpeed;
+    }
+    this.x += this.vx;
+    this.y += this.vy;
+
+    if (CONFIG.wrapEdges) {
+      if (this.x < 0) this.x += world.width;
+      if (this.x > world.width) this.x -= world.width;
+      if (this.y < 0) this.y += world.height;
+      if (this.y > world.height) this.y -= world.height;
+    }
+
+    const sizeRatio = this.genome.radius / 4;
+    this.energy -= CONFIG.baseMetabolism * sizeRatio * sizeRatio;
+    this.energy -= speed * speed * CONFIG.movementCostFactor;
+
+    for (const r of world.resources) {
+      if (r.consumed) continue;
+      const dx = r.x - this.x;
+      const dy = r.y - this.y;
+      const reach = this.genome.radius + r.radius;
+      if (dx * dx + dy * dy < reach * reach) {
+        this.energy = Math.min(CONFIG.maxEnergy, this.energy + r.energy);
+        r.consumed = true;
+      }
+    }
+
+    if (this.energy <= 0) { this.alive = false; this.energy = 0; }
+    this.phase += 0.05;
+  }
+
+  canReproduce(world) {
+    return this.alive
+      && this.reproTimer === 0
+      && this.energy >= this.genome.repro
+      && Math.random() < CONFIG.reproductionProbability
+      && world.cells.length < CONFIG.maxPopulation;
+  }
+
+  reproduce() {
+    this.energy *= 0.5;
+    this.reproTimer = CONFIG.reproductionCooldown;
+    const angle = Math.random() * Math.PI * 2;
+    const offset = this.genome.radius * 1.5;
+    const child = new Cell(
+      this.x + Math.cos(angle) * offset,
+      this.y + Math.sin(angle) * offset,
+      new Genome(this.genome)
+    );
+    child.energy = this.energy;
+    return child;
+  }
+
+  // ----- COULEUR DE SANTÉ -----
+  // 0%  énergie -> rouge      (hue 0)
+  // 25% énergie -> orange     (hue 30)
+  // 50% énergie -> jaune-vert (hue 90)
+  // 75% énergie -> cyan       (hue 180)
+  // 100% énergie -> bleu       (hue 220)
+  // Interpolation hue linéaire 0 -> 220 selon energyRatio
+  healthHue() {
+    const e = clamp(this.energy / CONFIG.maxEnergy, 0, 1);
+    return e * 220;
+  }
+
+  draw(ctx, scale) {
+    let alpha = 1;
+    if (!this.alive) {
+      alpha = 1 - (this.deathTimer / CONFIG.deathFadeTicks);
+      if (alpha <= 0) return;
+    }
+
+    const pulse = 1 + Math.sin(this.phase) * 0.15;
+    let r = this.genome.radius * pulse * scale;
+
+    const hHealth = this.healthHue();
+    const sat = 75;
+    const light = 60;
+
+    if (this.spawnTimer > 0) {
+      const t = this.spawnTimer / CONFIG.spawnFlashTicks;
+      r *= (1 - t * 0.5);
+      ctx.strokeStyle = `hsla(${hHealth}, 100%, 80%, ${t})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.genome.radius * scale * (1 + t * 2), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Halo (santé)
+    const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, r * 3);
+    grad.addColorStop(0, `hsla(${hHealth}, ${sat}%, ${light}%, ${0.35 * alpha})`);
+    grad.addColorStop(1, `hsla(${hHealth}, ${sat}%, ${light}%, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r * 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Corps (santé)
+    ctx.fillStyle = `hsla(${hHealth}, ${sat}%, ${light}%, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Noyau = teinte génétique (lignée), reste visible quelle que soit la santé
+    ctx.fillStyle = `hsla(${this.genome.hue}, 90%, 80%, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  isFinished() {
+    return !this.alive && this.deathTimer > CONFIG.deathFadeTicks;
+  }
+}
+
+
+// ----- WORLD -----------------------------------------------
+class World {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.cells = [];
+    this.resources = [];
+    this.tick = 0;
+    this.paused = false;
+    this.speedMultiplier = 1;
+
+    this.deathCount = 0;
+    this.birthCount = 0;
+    this.maxGeneration = 0;
+    this.maxPopReached = 0;
+    this.gameOver = false;
+    this.everHadCells = false;
+
+    this.feedCooldown = 0;
+    this.popHistory = [];
+    this.popHistoryMax = 1000;
+
+    // Échelle visuelle (le "zoom" v0.4 redéfini : pas de transformation
+    // de caméra, juste une taille de rendu pour les cellules)
+    this.cellScale = CONFIG.cellScaleMax;
+    this.targetCellScale = CONFIG.cellScaleMax;
+
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+
+    canvas.addEventListener('click', (e) => {
+      if (this.gameOver) return;
+      if (this.feedCooldown > 0) return;
+      const rect = canvas.getBoundingClientRect();
+      // Plus de transformation : monde = viewport
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      this.spawnCluster(x, y);
+      this.feedCooldown = CONFIG.feedCooldownTicks;
+    });
+  }
+
+  resize() {
+    this.canvas.width = window.innerWidth;
+    this.canvas.height = window.innerHeight;
+    // Monde = viewport (toutes les cellules toujours accessibles)
+    this.width = this.canvas.width;
+    this.height = this.canvas.height;
+  }
+
+  populate(cellCount) {
+    this.cells = [];
+    this.resources = [];
+    this.deathCount = 0;
+    this.birthCount = 0;
+    this.maxGeneration = 0;
+    this.maxPopReached = cellCount;
+    this.popHistory = [];
+    this.tick = 0;
+    this.gameOver = false;
+    this.everHadCells = true;
+    this.feedCooldown = 0;
+    this.cellScale = CONFIG.cellScaleMax;
+    this.targetCellScale = CONFIG.cellScaleMax;
+
+    // Cellules placées dans tout le viewport, avec marge de 50px aux bords
+    const margin = 50;
+    for (let i = 0; i < cellCount; i++) {
+      this.cells.push(new Cell(
+        margin + Math.random() * (this.width - margin * 2),
+        margin + Math.random() * (this.height - margin * 2)
+      ));
+    }
+    // Ressources sur tout le monde
+    for (let i = 0; i < CONFIG.initialResources; i++) {
+      this.resources.push(new Resource(
+        Math.random() * this.width,
+        Math.random() * this.height
+      ));
+    }
+
+    document.getElementById('gameover').classList.remove('show');
+  }
+
+  spawnCluster(x, y) {
+    for (let i = 0; i < CONFIG.feedClusterSize; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = Math.random() * CONFIG.feedClusterSpread * Math.sqrt(Math.random());
+      this.resources.push(new Resource(
+        x + Math.cos(angle) * dist,
+        y + Math.sin(angle) * dist
+      ));
+    }
+  }
+
+  updateScale(pop) {
+    const t = clamp(
+      (pop - CONFIG.cellScalePopLow) / (CONFIG.cellScalePopHigh - CONFIG.cellScalePopLow),
+      0, 1
+    );
+    this.targetCellScale = CONFIG.cellScaleMax + (CONFIG.cellScaleMin - CONFIG.cellScaleMax) * t;
+    this.cellScale += (this.targetCellScale - this.cellScale) * CONFIG.cellScaleLerpRate;
+  }
+
+  step() {
+    if (this.paused || this.gameOver) return;
+
+    for (let s = 0; s < this.speedMultiplier; s++) {
+      this.tick++;
+
+      if (this.feedCooldown > 0) this.feedCooldown--;
+
+      if (Math.random() < CONFIG.resourceSpawnRate && this.resources.length < CONFIG.maxResources) {
+        this.resources.push(new Resource(
+          Math.random() * this.width,
+          Math.random() * this.height
+        ));
+      }
+
+      for (const r of this.resources) r.update();
+
+      for (const c of this.cells) {
+        const wasAlive = c.alive;
+        c.update(this);
+        if (wasAlive && !c.alive) this.deathCount++;
+      }
+
+      const newborns = [];
+      for (const c of this.cells) {
+        if (c.canReproduce(this)) {
+          const child = c.reproduce();
+          newborns.push(child);
+          this.birthCount++;
+          if (child.genome.generation > this.maxGeneration) {
+            this.maxGeneration = child.genome.generation;
+          }
+        }
+      }
+      this.cells.push(...newborns);
+
+      this.resources = this.resources.filter(r => !r.consumed);
+      this.cells = this.cells.filter(c => !c.isFinished());
+
+      const live = this.livingCount();
+      if (live > this.maxPopReached) this.maxPopReached = live;
+
+      this.updateScale(live);
+
+      if (live === 0 && this.everHadCells) this.triggerGameOver();
+
+      if (this.tick % 2 === 0) {
+        this.popHistory.push(live);
+        if (this.popHistory.length > this.popHistoryMax) this.popHistory.shift();
+      }
+    }
+  }
+
+  triggerGameOver() {
+    this.gameOver = true;
+    document.getElementById('go-tick').textContent   = this.tick + ' ticks';
+    document.getElementById('go-maxpop').textContent = this.maxPopReached;
+    document.getElementById('go-maxgen').textContent = this.maxGeneration;
+    document.getElementById('go-births').textContent = this.birthCount;
+    document.getElementById('go-deaths').textContent = this.deathCount;
+    document.getElementById('gameover').classList.add('show');
+  }
+
+  render() {
+    const ctx = this.ctx;
+    ctx.fillStyle = `rgba(10, 14, 26, ${1 - CONFIG.trailFade})`;
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+    // Pas de transformation : tout est en pixels viewport
+    // Échelle appliquée individuellement à chaque entité dessinée
+    for (const r of this.resources) r.draw(ctx, this.cellScale);
+    for (const c of this.cells) c.draw(ctx, this.cellScale);
+  }
+
+  livingCount() { return this.cells.filter(c => c.alive).length; }
+  averageEnergy() {
+    const a = this.cells.filter(c => c.alive);
+    if (!a.length) return 0;
+    return a.reduce((s, c) => s + c.energy, 0) / a.length;
+  }
+  averageTrait(trait) {
+    const a = this.cells.filter(c => c.alive);
+    if (!a.length) return 0;
+    return a.reduce((s, c) => s + c.genome[trait], 0) / a.length;
+  }
+}
+
+
+// ----- CHART -----------------------------------------------
+class PopChart {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.w = canvas.width;
+    this.h = canvas.height;
+  }
+  draw(history) {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.w, this.h);
+    if (history.length < 2) return;
+    const max = Math.max(...history, 10);
+    const step = this.w / Math.max(history.length, 1);
+    ctx.fillStyle = 'rgba(79, 209, 197, 0.2)';
+    ctx.beginPath();
+    ctx.moveTo(0, this.h);
+    history.forEach((v, i) => ctx.lineTo(i * step, this.h - (v / max) * this.h));
+    ctx.lineTo(this.w, this.h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#4fd1c5';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    history.forEach((v, i) => {
+      const x = i * step;
+      const y = this.h - (v / max) * this.h;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.fillStyle = '#607080';
+    ctx.font = '10px Courier New';
+    ctx.fillText(`max: ${max}`, 4, 12);
+    ctx.fillText(`now: ${history[history.length - 1]}`, 4, this.h - 4);
+  }
+}
+
+
+// ----- HUD -------------------------------------------------
+class HUD {
+  constructor() {
+    const id = (s) => document.getElementById(s);
+    this.el = {
+      cellCount: id('cellCount'), avgEnergy: id('avgEnergy'),
+      resCount:  id('resCount'),  maxGen:    id('maxGen'),
+      birthCount:id('birthCount'),deathCount:id('deathCount'),
+      avgRadius: id('avgRadius'), avgSpeed:  id('avgSpeed'),
+      avgRepro:  id('avgRepro'),  tick:      id('tick'),
+      zoom:      id('zoom'),      speed:     id('speed'),
+      feedBar:   id('feed-bar'),
+    };
+  }
+  update(world) {
+    const avg = world.averageEnergy();
+    this.el.cellCount.textContent  = world.livingCount();
+    this.el.avgEnergy.textContent  = avg.toFixed(1);
+    this.el.resCount.textContent   = world.resources.length;
+    this.el.maxGen.textContent     = world.maxGeneration;
+    this.el.birthCount.textContent = world.birthCount;
+    this.el.deathCount.textContent = world.deathCount;
+    this.el.avgRadius.textContent  = world.averageTrait('radius').toFixed(2);
+    this.el.avgSpeed.textContent   = world.averageTrait('maxSpeed').toFixed(2);
+    this.el.avgRepro.textContent   = world.averageTrait('repro').toFixed(1);
+    this.el.tick.textContent       = world.tick;
+    this.el.zoom.textContent       = world.cellScale.toFixed(2);
+    this.el.speed.textContent      = world.speedMultiplier + '×';
+    this.el.avgEnergy.className = avg < 25 ? 'stat-bad'
+                                : avg < 50 ? 'stat-warn'
+                                           : 'stat-good';
+    const ratio = 1 - (world.feedCooldown / CONFIG.feedCooldownTicks);
+    this.el.feedBar.style.width = (ratio * 100) + '%';
+  }
+}
+
+
+// ----- BOOTSTRAP -------------------------------------------
+const canvas    = document.getElementById('world');
+const popCanvas = document.getElementById('popChart');
+const world     = new World(canvas);
+const hud       = new HUD();
+const chart     = new PopChart(popCanvas);
+
+world.populate(CONFIG.initialCellCount);
+
+function loop() {
+  world.step();
+  world.render();
+  hud.update(world);
+  chart.draw(world.popHistory);
+  requestAnimationFrame(loop);
+}
+loop();
+
+// ----- Panneaux collapsibles -----
+document.querySelectorAll('.panel-header').forEach(header => {
+  header.addEventListener('click', (e) => {
+    // Ne pas trigger si on clique pile sur le bouton (déjà géré par le toggle de classe)
+    const panel = header.closest('.panel');
+    panel.classList.toggle('collapsed');
+    const btn = header.querySelector('.panel-toggle');
+    btn.textContent = panel.classList.contains('collapsed') ? '+' : '−';
+  });
+});
+
+// ----- Raccourcis -----
+let allHidden = false;
+document.addEventListener('keydown', (e) => {
+  switch (e.key.toLowerCase()) {
+    case 'r':
+      world.populate(CONFIG.initialCellCount);
+      break;
+    case ' ':
+      if (!world.gameOver) world.paused = !world.paused;
+      e.preventDefault();
+      break;
+    case 'f':
+      world.speedMultiplier = world.speedMultiplier === 1 ? 5 : 1;
+      break;
+    case 'h':
+      // Toggle global de l'interface
+      allHidden = !allHidden;
+      document.querySelectorAll('.panel').forEach(p => {
+        p.style.display = allHidden ? 'none' : '';
+      });
+      break;
+  }
+});
+</script>
+</body>
+</html>

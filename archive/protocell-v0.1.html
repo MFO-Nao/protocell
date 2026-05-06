@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>ProtoCell v0.1 — Émergence</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0e1a;
+    color: #c0d0e0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+  }
+  canvas { display: block; }
+
+  #hud {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    background: rgba(10, 14, 26, 0.85);
+    border: 1px solid #2a4060;
+    padding: 12px 16px;
+    font-size: 12px;
+    line-height: 1.7;
+    border-radius: 4px;
+    backdrop-filter: blur(4px);
+    min-width: 180px;
+  }
+  #hud h1 {
+    font-size: 13px;
+    color: #4fd1c5;
+    margin-bottom: 10px;
+    letter-spacing: 2px;
+    border-bottom: 1px solid #2a4060;
+    padding-bottom: 6px;
+  }
+  .stat-label { color: #607080; }
+  .stat-value { color: #4fd1c5; font-weight: bold; }
+
+  #controls {
+    position: fixed;
+    bottom: 16px;
+    left: 16px;
+    background: rgba(10, 14, 26, 0.85);
+    border: 1px solid #2a4060;
+    padding: 8px 12px;
+    font-size: 11px;
+    border-radius: 4px;
+    color: #607080;
+  }
+  kbd {
+    background: #1a2030;
+    padding: 1px 6px;
+    border-radius: 2px;
+    color: #c0d0e0;
+    border: 1px solid #2a4060;
+    font-family: inherit;
+  }
+</style>
+</head>
+<body>
+<canvas id="world"></canvas>
+
+<div id="hud">
+  <h1>PROTOCELL · v0.1</h1>
+  <div><span class="stat-label">Cellules .....</span> <span class="stat-value" id="cellCount">0</span></div>
+  <div><span class="stat-label">FPS ..........</span> <span class="stat-value" id="fps">0</span></div>
+  <div><span class="stat-label">Tick .........</span> <span class="stat-value" id="tick">0</span></div>
+  <div><span class="stat-label">État .........</span> <span class="stat-value" id="state">running</span></div>
+</div>
+
+<div id="controls">
+  <kbd>R</kbd> reset &nbsp; <kbd>Espace</kbd> pause &nbsp; <kbd>+/-</kbd> ajouter/retirer 10
+</div>
+
+<script>
+// ============================================================
+// ProtoCell — Simulation de proto-cellules en environnement
+// v0.1 : génération + mouvement (random walk inertiel)
+//
+// ARCHITECTURE :
+//   Cell    -> état + comportement d'une proto-cellule
+//   World   -> container, gère la population et la boucle physique
+//   HUD     -> affichage des stats (overlay DOM, pas canvas)
+//   loop()  -> boucle d'animation (requestAnimationFrame)
+//
+// PRÉPARÉ POUR v0.2 :
+//   - this.energy déjà présent sur Cell (consommation à venir)
+//   - World découplé du rendu (facilitera l'ajout de ressources)
+//   - CONFIG centralisé pour faciliter le tuning
+// ============================================================
+
+
+// ----- CONFIG ----------------------------------------------
+// Tout est ici pour que tu puisses tuner à la volée.
+const CONFIG = {
+  initialCellCount: 80,
+  cellRadius: 4,
+  maxSpeed: 1.5,
+  // Force brownienne aléatoire à chaque tick (chaos)
+  jitter: 0.08,
+  // Friction (1 = inertie infinie, < 1 = amortissement)
+  friction: 0.985,
+  // Wrap-around aux bords (sensation d'environnement infini/torique)
+  wrapEdges: true,
+  // Traînée visuelle (0 = effacement total, plus haut = traînées plus longues)
+  trailFade: 0.25,
+};
+
+
+// ----- ENTITÉ : CELLULE ------------------------------------
+class Cell {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    // Vitesse initiale aléatoire dans le cap
+    this.vx = (Math.random() - 0.5) * CONFIG.maxSpeed;
+    this.vy = (Math.random() - 0.5) * CONFIG.maxSpeed;
+    // Légère variation de taille pour la diversité visuelle
+    this.radius = CONFIG.cellRadius + Math.random() * 2;
+    // Teinte biologique : cyan -> vert (160-210 en HSL)
+    this.hue = 160 + Math.random() * 50;
+    // Energie : placeholder pour v0.2 (consommation/reproduction)
+    this.energy = 100;
+    // Phase de pulsation pour rendu vivant (chaque cellule "respire")
+    this.phase = Math.random() * Math.PI * 2;
+  }
+
+  update(world) {
+    // 1) Mouvement brownien : petite poussée aléatoire à chaque frame
+    this.vx += (Math.random() - 0.5) * CONFIG.jitter;
+    this.vy += (Math.random() - 0.5) * CONFIG.jitter;
+
+    // 2) Friction : sinon les vitesses divergent au fil du temps
+    this.vx *= CONFIG.friction;
+    this.vy *= CONFIG.friction;
+
+    // 3) Cap de vitesse : évite les cellules "supersoniques"
+    const speed = Math.hypot(this.vx, this.vy);
+    if (speed > CONFIG.maxSpeed) {
+      this.vx = (this.vx / speed) * CONFIG.maxSpeed;
+      this.vy = (this.vy / speed) * CONFIG.maxSpeed;
+    }
+
+    // 4) Déplacement
+    this.x += this.vx;
+    this.y += this.vy;
+
+    // 5) Gestion des bords
+    if (CONFIG.wrapEdges) {
+      // Topologie torique : sortie d'un côté = entrée de l'autre
+      if (this.x < 0) this.x += world.width;
+      if (this.x > world.width) this.x -= world.width;
+      if (this.y < 0) this.y += world.height;
+      if (this.y > world.height) this.y -= world.height;
+    } else {
+      // Rebond élastique
+      if (this.x < this.radius || this.x > world.width - this.radius) this.vx *= -1;
+      if (this.y < this.radius || this.y > world.height - this.radius) this.vy *= -1;
+    }
+
+    // 6) Pulsation visuelle
+    this.phase += 0.05;
+  }
+
+  draw(ctx) {
+    const pulse = 1 + Math.sin(this.phase) * 0.15;
+    const r = this.radius * pulse;
+
+    // Halo lumineux : membrane diffuse via gradient radial
+    const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, r * 3);
+    grad.addColorStop(0, `hsla(${this.hue}, 80%, 60%, 0.35)`);
+    grad.addColorStop(1, `hsla(${this.hue}, 80%, 60%, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r * 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Corps cellulaire
+    ctx.fillStyle = `hsl(${this.hue}, 70%, 65%)`;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Noyau (point central plus dense)
+    ctx.fillStyle = `hsl(${this.hue}, 90%, 85%)`;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+
+// ----- WORLD : CONTAINER DE LA SIMULATION ------------------
+class World {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.cells = [];
+    this.tick = 0;
+    this.paused = false;
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  resize() {
+    // Plein écran responsive
+    this.canvas.width = window.innerWidth;
+    this.canvas.height = window.innerHeight;
+    this.width = this.canvas.width;
+    this.height = this.canvas.height;
+  }
+
+  populate(count) {
+    this.cells = [];
+    for (let i = 0; i < count; i++) {
+      this.cells.push(new Cell(
+        Math.random() * this.width,
+        Math.random() * this.height
+      ));
+    }
+  }
+
+  addCells(n = 1) {
+    for (let i = 0; i < n; i++) {
+      this.cells.push(new Cell(
+        Math.random() * this.width,
+        Math.random() * this.height
+      ));
+    }
+  }
+
+  removeCells(n = 1) {
+    for (let i = 0; i < n && this.cells.length > 0; i++) {
+      this.cells.pop();
+    }
+  }
+
+  step() {
+    if (this.paused) return;
+    this.tick++;
+    for (const c of this.cells) c.update(this);
+  }
+
+  render() {
+    // Fond semi-transparent : crée un effet de traînée subtil
+    this.ctx.fillStyle = `rgba(10, 14, 26, ${1 - CONFIG.trailFade})`;
+    this.ctx.fillRect(0, 0, this.width, this.height);
+
+    for (const c of this.cells) c.draw(this.ctx);
+  }
+}
+
+
+// ----- HUD : OVERLAY DOM POUR LES STATS --------------------
+class HUD {
+  constructor() {
+    this.cellCountEl = document.getElementById('cellCount');
+    this.fpsEl       = document.getElementById('fps');
+    this.tickEl      = document.getElementById('tick');
+    this.stateEl     = document.getElementById('state');
+    this.lastTime    = performance.now();
+    this.frames      = 0;
+    this.fps         = 0;
+  }
+
+  update(world) {
+    // Calcul FPS sur 1 seconde glissante
+    this.frames++;
+    const now = performance.now();
+    if (now - this.lastTime >= 1000) {
+      this.fps = this.frames;
+      this.frames = 0;
+      this.lastTime = now;
+    }
+    this.cellCountEl.textContent = world.cells.length;
+    this.fpsEl.textContent       = this.fps;
+    this.tickEl.textContent      = world.tick;
+    this.stateEl.textContent     = world.paused ? 'paused' : 'running';
+  }
+}
+
+
+// ----- BOOTSTRAP -------------------------------------------
+const canvas = document.getElementById('world');
+const world  = new World(canvas);
+const hud    = new HUD();
+world.populate(CONFIG.initialCellCount);
+
+// Boucle principale (60 FPS via requestAnimationFrame)
+function loop() {
+  world.step();
+  world.render();
+  hud.update(world);
+  requestAnimationFrame(loop);
+}
+loop();
+
+// Contrôles clavier
+document.addEventListener('keydown', (e) => {
+  switch (e.key.toLowerCase()) {
+    case 'r':
+      world.populate(CONFIG.initialCellCount);
+      world.tick = 0;
+      break;
+    case ' ':
+      world.paused = !world.paused;
+      e.preventDefault();
+      break;
+    case '+':
+    case '=':
+      world.addCells(10);
+      break;
+    case '-':
+      world.removeCells(10);
+      break;
+  }
+});
+</script>
+</body>
+</html>

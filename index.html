@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>ProtoCell — Évolution simulée</title>
+  <link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+
+<canvas id="world"></canvas>
+
+<!-- HUD principal -->
+<div id="hud" class="panel">
+  <div class="panel-header">
+    <h1>PROTOCELL</h1>
+    <button class="panel-toggle">−</button>
+  </div>
+  <div class="panel-body">
+    <h2>Population</h2>
+    <div><span class="stat-label">Vivantes ........</span> <span class="stat-value" id="cellCount">0</span></div>
+    <div><span class="stat-label">Ressources ......</span> <span class="stat-value" id="resCount">0</span></div>
+    <div><span class="stat-label">Énergie moy. ....</span> <span class="stat-value" id="avgEnergy">0</span></div>
+
+    <h2>Évolution</h2>
+    <div><span class="stat-label">Génération max ..</span> <span class="stat-value" id="maxGen">0</span></div>
+    <div><span class="stat-label">Naissances ......</span> <span class="stat-good"  id="birthCount">0</span></div>
+    <div><span class="stat-label">Décès ...........</span> <span class="stat-bad"   id="deathCount">0</span></div>
+    <div><span class="stat-label">Sacrifices ......</span> <span class="stat-warn"  id="sacCount">0</span></div>
+
+    <h2>Prédateurs</h2>
+    <div><span class="stat-label">Ennemis actifs ..</span> <span class="stat-enemy" id="enemyCount">0</span></div>
+    <div><span class="stat-label">Cellules dévorées</span> <span class="stat-bad"   id="predCount">0</span></div>
+    <div><span class="stat-label">Ennemis tués ....</span> <span class="stat-good"  id="enemyKills">0</span></div>
+
+    <h2>Traits moyens</h2>
+    <div><span class="stat-label">Taille ..........</span> <span class="stat-value" id="avgRadius">0</span></div>
+    <div><span class="stat-label">Vitesse max .....</span> <span class="stat-value" id="avgSpeed">0</span></div>
+    <div><span class="stat-label">Seuil repro .....</span> <span class="stat-value" id="avgRepro">0</span></div>
+
+    <h2>Système</h2>
+    <div><span class="stat-label">Tick ............</span> <span class="stat-value" id="tick">0</span></div>
+    <div><span class="stat-label">Échelle vis. ....</span> <span class="stat-value" id="zoom">1.00</span></div>
+    <div><span class="stat-label">Vitesse sim .....</span> <span class="stat-value" id="speed">1×</span></div>
+  </div>
+</div>
+
+<!-- Améliorations -->
+<div id="upgrades-panel" class="panel">
+  <div class="panel-header">
+    <h1>AMÉLIORATIONS</h1>
+    <button class="panel-toggle">−</button>
+  </div>
+  <div class="panel-body">
+    <div class="upgrades-grid">
+      <div class="upgrade">
+        <div class="upgrade-name feed">NOURRISSAGE</div>
+        <div class="upgrade-desc">+3 ressources / clic par niveau</div>
+        <div class="upgrade-level-bar" id="lvl-feed"></div>
+        <button class="upgrade-btn" data-key="feed">— cellules</button>
+      </div>
+      <div class="upgrade">
+        <div class="upgrade-name speed">MOBILITÉ</div>
+        <div class="upgrade-desc">+6% vitesse max par niveau</div>
+        <div class="upgrade-level-bar" id="lvl-speed"></div>
+        <button class="upgrade-btn" data-key="speed">— cellules</button>
+      </div>
+      <div class="upgrade">
+        <div class="upgrade-name longevity">LONGÉVITÉ</div>
+        <div class="upgrade-desc">−4% coût métabolique par niveau</div>
+        <div class="upgrade-level-bar" id="lvl-longevity"></div>
+        <button class="upgrade-btn" data-key="longevity">— cellules</button>
+      </div>
+      <div class="upgrade">
+        <div class="upgrade-name thermocline">THERMOCLINE</div>
+        <div class="upgrade-desc">+1 zone d'énergie passive (100 cell.)</div>
+        <div class="upgrade-level-bar" id="lvl-thermocline"></div>
+        <button class="upgrade-btn" data-key="thermocline">— cellules</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Graphique -->
+<div id="chart-panel" class="panel">
+  <div class="panel-header">
+    <h1>POPULATION</h1>
+    <button class="panel-toggle">−</button>
+  </div>
+  <div class="panel-body" style="padding: 8px;">
+    <canvas id="popChart" width="240" height="80"></canvas>
+  </div>
+</div>
+
+<!-- Contrôles -->
+<div id="controls-panel" class="panel">
+  <div class="panel-header">
+    <h1>CONTRÔLES</h1>
+    <button class="panel-toggle">−</button>
+  </div>
+  <div class="panel-body">
+    <kbd>Clic</kbd> nourrir &nbsp; <kbd>R</kbd> recommencer<br>
+    <kbd>Espace</kbd> pause &nbsp; <kbd>F</kbd> fast-forward<br>
+    <kbd>H</kbd> masquer / afficher l'interface
+  </div>
+</div>
+
+<!-- Cooldown nourrissage -->
+<div id="feed-panel" class="panel">
+  <div class="panel-header">
+    <h1>NOURRISSAGE</h1>
+    <button class="panel-toggle">−</button>
+  </div>
+  <div class="panel-body">
+    Disponible
+    <div id="feed-bar-container"><div id="feed-bar"></div></div>
+  </div>
+</div>
+
+<!-- Game Over overlay -->
+<div id="gameover">
+  <div id="gameover-content">
+    <h1>EXTINCTION</h1>
+    <p>L'écosystème s'est éteint.<br>Aucune lignée n'a survécu.</p>
+    <div class="stats-grid">
+      <div>Survie</div>             <div id="go-tick">0 ticks</div>
+      <div>Population max</div>     <div id="go-maxpop">0</div>
+      <div>Génération atteinte</div><div id="go-maxgen">0</div>
+      <div>Naissances totales</div> <div id="go-births">0</div>
+      <div>Décès totaux</div>         <div id="go-deaths">0</div>
+      <div>Sacrifices</div>           <div id="go-sacs">0</div>
+      <div>Cellules dévorées</div>    <div id="go-pred">0</div>
+      <div>Ennemis éliminés</div>     <div id="go-ekills">0</div>
+    </div>
+    <div class="retry">Appuie sur R pour recommencer</div>
+  </div>
+</div>
+
+<!-- Bootstrap -->
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
